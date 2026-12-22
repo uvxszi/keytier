@@ -210,7 +210,7 @@ fn main() {
         println!("  factory reset would change {} setting(s)", fac.len());
 
         // Lighting stored per profile (what the device shows with no software).
-        let other = d.state.profiles.iter().map(|p| p.id).find(|p| *p != d.state.active_profile);
+        let other = d.state.profiles.iter().filter(|p| !p.locked()).map(|p| p.id).find(|p| *p != d.state.active_profile);
         ok &= check(
             &format!("lighting read for all {} profiles", d.state.profiles.len()),
             d.state.profile_lighting.len() == d.state.profiles.len(),

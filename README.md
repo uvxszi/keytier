@@ -67,7 +67,7 @@ How well each one is tested:
 |---|---|
 | **Checked on the real device** | Basilisk V3, Huntsman V3 Pro |
 | **Not checked on hardware yet** | All other Razer devices. Built from public protocol documentation and tested against simulated ones. The app labels them |
-| **Light sync** | Tested against simulated devices and a mock OpenRGB server, not yet on real hardware |
+| **Light sync** | Checked on the two devices above. Other brands: tested against a mock OpenRGB server, not yet on real hardware |
 
 If you have one of them, a [short report](https://github.com/uvxszi/keytier/issues/new?template=device.yml) helps a lot. Bluetooth isn't supported; use the cable or the USB receiver.
 

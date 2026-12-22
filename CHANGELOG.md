@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-22)
+
+- Fixed: the Basilisk V3 offered Breathing on its Lighting tab, which the mouse can't store. Light sync has a Breathing effect that works on it.
+- Light sync and Off are now checked on a real Basilisk V3 and Huntsman V3 Pro.
+
 ## 1.1.0 (2026-12-22)
 
 - **Off, everywhere.** Light sync has an Off effect that darkens every synced light. Each device in its list can also be set to *Sync*, *Off* or *Own* (its own lighting), whatever its brand.

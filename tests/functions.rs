@@ -174,8 +174,9 @@ fn buttons_and_undo() {
 fn lighting() {
     let mut ui = Ui::open("basilisk v3:2");
     let all = |e: Effect| move |d: &DeviceState| d.lighting.values().all(|l| l.effect == e);
-    ui.click("Breathing");
-    ui.expect(MOUSE, "breathing", all(Effect::Breathing));
+    assert!(!ui.has("Breathing"), "this mouse can't store it");
+    ui.click("Static");
+    ui.expect(MOUSE, "static", all(Effect::Static));
     let color = |ui: &Ui| ui.dev(MOUSE).lighting[&4].color;
     let before = color(&ui);
     let label = ui.find("Color");
@@ -190,8 +191,8 @@ fn lighting() {
     ui.expect(MOUSE, "new color", |d| d.lighting.values().all(|l| l.color != before));
     // Only one zone.
     ui.click("Logo");
-    ui.click("Static");
-    ui.expect(MOUSE, "logo only", |d| d.lighting[&4].effect == Effect::Static && d.lighting[&1].effect == Effect::Breathing);
+    ui.click("Wave");
+    ui.expect(MOUSE, "logo only", |d| d.lighting[&4].effect == Effect::Wave && d.lighting[&1].effect == Effect::Static);
     ui.click("Off");
     ui.expect(MOUSE, "off", |d| d.lighting[&4].effect == Effect::Off);
     ui.click("Static");

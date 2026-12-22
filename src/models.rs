@@ -156,7 +156,8 @@ pub static MODELS: &[Model] = &[
         rows: 1,
         cols: 11,
         region_leds: &[(1, 1), (1, 1), (1, 9)],
-        effects: &[0, 1, 2, 3, 4],
+        // As its firmware lists them: it can't store Breathing.
+        effects: &[0, 1, 3, 4],
         tested: true,
     },
     Model {

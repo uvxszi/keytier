@@ -23,11 +23,12 @@ cargo clippy --all-targets
 cargo run --release --example screenshots   # retake the README pictures
 ```
 
-These two write to the devices that are plugged in (Basilisk V3 and Huntsman V3 Pro only) and put everything back afterwards. Close Synapse first:
+These write to the devices that are plugged in (Basilisk V3 and Huntsman V3 Pro only) and put everything back afterwards. Close Synapse first:
 
 ```
 cargo run --release --example selftest
 cargo run --release --example profiletest
+cargo run --release --example lighttest
 ```
 
 `KEYTIER_FAKE_SYNAPSE=dead` (or `hung`) makes the guardian believe Synapse is gone, to test the takeover without killing it.
