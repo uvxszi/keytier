@@ -1,0 +1,24 @@
+name: Device report
+description: Tell us how Keytier works with your device
+labels: [device]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      placeholder: Razer Viper V3 Pro, wireless
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works and what doesn't
+      description: For example DPI, buttons, lighting, polling rate, light sync, battery.
+    validations:
+      required: true
+  - type: textarea
+    id: probe
+    attributes:
+      label: Output of the probe (optional)
+      description: "`cargo run --release --example probe` only reads. Remove serial numbers."
+      render: text

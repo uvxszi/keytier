@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-user installer: no admin rights. Build: see .github/workflows/release.yml -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Keytier" Manufacturer="uvxszi" Version="$(Version)" Scope="perUser"
+           UpgradeCode="6E0D5C0B-6E5B-4E0E-9C41-0B9B2C1F7A35">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Keytier is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="keytier.ico" SourceFile="assets\keytier.ico" />
+    <Property Id="ARPPRODUCTICON" Value="keytier.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/uvxszi/keytier" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Keytier" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="MenuDir" Name="Keytier" />
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <Component Id="App" Directory="INSTALLFOLDER" Guid="B0B1B0E2-3C63-4E6A-9E55-6B7C0E5C9A11">
+        <RegistryValue Root="HKCU" Key="Software\Keytier" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="Exe" Source="$(Exe)" Name="Keytier.exe" />
+        <File Id="License" Source="LICENSE" Name="LICENSE.txt" />
+        <RemoveFolder Id="RemoveInstall" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemovePrograms" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+      <Component Id="Menu" Directory="MenuDir" Guid="2A5E4B0C-9F0E-4E0B-8B1D-5D2E6A7F4C22">
+        <RegistryValue Root="HKCU" Key="Software\Keytier" Name="Menu" Type="integer" Value="1" KeyPath="yes" />
+        <Shortcut Id="Open" Name="Keytier" Target="[INSTALLFOLDER]Keytier.exe" WorkingDirectory="INSTALLFOLDER" Icon="keytier.ico" />
+        <Shortcut Id="Reset" Name="Keytier - Reset key bindings" Target="[INSTALLFOLDER]Keytier.exe"
+                  Arguments="--reset-bindings" WorkingDirectory="INSTALLFOLDER" Icon="keytier.ico" />
+        <RemoveFolder Id="RemoveMenu" Directory="MenuDir" On="uninstall" />
+      </Component>
+    </Feature>
+
+    <!-- The guardian keeps the exe open, so ask it to stop first. -->
+    <CustomAction Id="StopGuardian" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Keytier.exe&quot; --stop"
+                  Execute="immediate" Return="ignore" />
+    <CustomAction Id="CleanUp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Keytier.exe&quot; --uninstall --quiet"
+                  Execute="immediate" Return="ignore" />
+    <CustomAction Id="OpenApp" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Keytier.exe&quot;"
+                  Execute="immediate" Return="asyncNoWait" />
+    <CustomAction Id="RestartGuardian" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]Keytier.exe&quot; --background"
+                  Execute="immediate" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="StopGuardian" Before="InstallValidate" Condition="WIX_UPGRADE_DETECTED OR UPGRADINGPRODUCTCODE" />
+      <Custom Action="CleanUp" Before="InstallValidate" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="OpenApp" After="InstallFinalize" Condition="NOT REMOVE AND UILevel &gt; 2" />
+      <Custom Action="RestartGuardian" After="InstallFinalize" Condition="WIX_UPGRADE_DETECTED AND UILevel = 2" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

@@ -1,0 +1,122 @@
+# Builds the exe, the portable zip and the MSI. Pushing a tag such as v1.0.0
+# also publishes them as a release; "Run workflow" only builds them.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version
+        id: version
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "Tag $env:GITHUB_REF_NAME doesn't match version $v in Cargo.toml"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - run: rustup update stable --no-self-update
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+
+      - name: Exe and portable zip
+        run: |
+          New-Item -ItemType Directory dist, portable\Keytier | Out-Null
+          Copy-Item target\release\keytier.exe "dist\Keytier-$env:VERSION.exe"
+          Copy-Item target\release\keytier.exe portable\Keytier\Keytier.exe
+          Copy-Item installer\portable.txt, LICENSE, README.md portable\Keytier
+          Compress-Archive portable\Keytier "dist\Keytier-$env:VERSION-portable.zip"
+
+      - name: MSI
+        run: |
+          dotnet tool install --tool-path wix wix --version 5.0.2
+          .\wix\wix.exe build installer\keytier.wxs -arch x64 -d "Version=$env:VERSION" -d "Exe=target\release\keytier.exe" -o "dist\Keytier-$env:VERSION.msi"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Remove-Item dist\*.wixpdb
+
+      - name: Install and uninstall the MSI
+        run: |
+          $msi = (Resolve-Path "dist\Keytier-$env:VERSION.msi").Path
+          $exe = "$env:LOCALAPPDATA\Programs\Keytier\Keytier.exe"
+          $menu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Keytier\Keytier.lnk"
+          function Invoke-Msi($what, $flag) {
+            $p = Start-Process msiexec -ArgumentList $flag, "`"$msi`"", '/qn', '/l*v', "$env:RUNNER_TEMP\$what.log" -Wait -PassThru
+            if ($p.ExitCode) { Get-Content "$env:RUNNER_TEMP\$what.log" -Tail 60; throw "$what failed: $($p.ExitCode)" }
+          }
+          Invoke-Msi install '/i'
+          if (-not (Test-Path $exe) -or -not (Test-Path $menu)) { throw 'not installed' }
+          # Installing over a running guardian must replace it, uninstalling must stop it.
+          Start-Process $exe -ArgumentList '--background'
+          Start-Sleep 5
+          if (-not (Get-Process Keytier -ErrorAction Ignore)) { throw 'guardian did not start' }
+          Invoke-Msi reinstall '/i'
+          if (-not (Test-Path $exe)) { throw 'lost after reinstall' }
+          Invoke-Msi uninstall '/x'
+          if (Test-Path $exe) { throw 'exe left behind' }
+          if (Get-Process Keytier -ErrorAction Ignore) { throw 'guardian left running' }
+          schtasks /Query /TN 'Keytier Watchdog' 2>$null
+          if (-not $LASTEXITCODE) { throw 'watchdog task left behind' }
+          exit 0
+
+      - name: Checksums
+        run: |
+          Get-ChildItem dist -File | ForEach-Object {
+            "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Out-File -Encoding ascii SHA256SUMS.txt
+          Move-Item SHA256SUMS.txt dist
+          Get-Content dist\SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keytier-${{ steps.version.outputs.version }}
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          # This version's part of the changelog, then what to download.
+          awk -v v="## $VERSION" 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ### Downloads
+
+          | File | For |
+          |---|---|
+          | \`Keytier-$VERSION.msi\` | Installer. Start menu entry, no admin rights needed |
+          | \`Keytier-$VERSION-portable.zip\` | Unzip and run. Keeps its settings in its own folder |
+          | \`Keytier-$VERSION.exe\` | Just the program |
+
+          Windows 10 or 11, 64-bit. The files aren't code-signed, so Windows may ask before running them the first time.
+          EOF
+          gh release create "v$VERSION" dist/* --title "Keytier $VERSION" --notes-file notes.md --verify-tag

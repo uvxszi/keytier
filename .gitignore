@@ -1,0 +1,5 @@
+target/
+*.pdb
+/Keytier.exe
+Keytier-data/
+/dist/

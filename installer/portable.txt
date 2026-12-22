@@ -1,0 +1,5 @@
+This file makes Keytier portable: settings and backups stay in the
+"Keytier-data" folder next to Keytier.exe, and nothing is added to Windows
+unless you switch it on in Settings.
+
+Delete this file to keep them in %APPDATA%\Keytier instead.
