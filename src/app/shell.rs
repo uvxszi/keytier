@@ -34,7 +34,7 @@ impl App {
             self.page = Page::Home;
         }
         let (dot, sub) = if self.sync_cfg.enabled {
-            (Some(rgb(self.sync_cfg.colors[0])), Some((self.sync_cfg.effect.label(), accent())))
+            (self.sync_dot(), Some((self.sync_cfg.effect.label(), accent())))
         } else {
             (None, None)
         };
@@ -67,7 +67,7 @@ impl App {
                 let selected = self.page == Page::Device && self.selected.as_deref() == Some(&d.key);
                 let (sub, col) = device_line(d);
                 let lit = if self.synced(&d.key) {
-                    Some(rgb(self.sync_cfg.colors[0]))
+                    if self.kept_dark(&d.key) { None } else { self.sync_dot() }
                 } else {
                     d.lighting.values().find(|l| l.effect.uses_color() && l.brightness > 0).map(|l| rgb(l.color))
                 };

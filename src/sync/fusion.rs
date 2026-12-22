@@ -79,7 +79,7 @@ fn static_all(pid: u16, c: [u8; 3]) -> [u8; 64] {
     let zones: u32 = if pid == 0x5711 { 0x07FF } else { 0xFF };
     p[2..6].copy_from_slice(&zones.to_le_bytes());
     p[11] = 1; // static
-    p[12] = 0xFF; // brightness
+    p[12] = if c == [0; 3] { 0 } else { 0xFF }; // brightness
     p[14..17].copy_from_slice(&[c[2], c[1], c[0]]);
     p
 }
@@ -93,6 +93,7 @@ mod tests {
         let p = static_all(0x5702, [1, 2, 3]);
         assert_eq!(&p[..18], &[0xCC, 0x20, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xFF, 0, 3, 2, 1, 0]);
         assert_eq!(&static_all(0x5711, [0; 3])[2..4], &[0xFF, 0x07]);
+        assert_eq!(static_all(0x5711, [0; 3])[12], 0);
         assert_eq!(&command(0x28, 0xFF, 0)[..4], &[0xCC, 0x28, 0xFF, 0]);
     }
 }

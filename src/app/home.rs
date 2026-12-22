@@ -72,7 +72,9 @@ impl App {
                     ui.set_width((ui.available_width() - 330.0).max(200.0));
                     ui.label(title("Light sync", 16.0));
                     let n = self.targets().iter().filter(|t| t.on).count();
-                    let text = if self.sync_cfg.enabled {
+                    let text = if self.sync_cfg.enabled && self.sync_cfg.effect == SyncEffect::Off {
+                        format!("Keeping {n} device{} dark", if n == 1 { "" } else { "s" })
+                    } else if self.sync_cfg.enabled {
                         format!("{} across {n} device{}", self.sync_cfg.effect.label(), if n == 1 { "" } else { "s" })
                     } else {
                         "One effect flowing across all your RGB gear, whatever the brand.".into()

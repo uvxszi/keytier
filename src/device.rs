@@ -640,6 +640,7 @@ impl Device {
             }
             Light::Standard => self.write_effect_standard(l),
             Light::Kraken => self.write_effect_kraken(l),
+            Light::Extended if l.effect == Effect::Off => m.zones.iter().try_for_each(|(z, _)| self.write_off(0, *z).map(|_| ())),
             Light::Extended => m.zones.iter().try_for_each(|(z, _)| self.write_effect(0, *z, l)),
             Light::Dark => Ok(()),
         }
@@ -650,8 +651,7 @@ impl Device {
         self.read_lighting();
         for (z, l) in self.state.lighting.clone() {
             let p = if self.legacy_light() { self.profile() } else { 0 };
-            self.write_effect(p, z, &l)?;
-            let _ = self.write_brightness(p, z, l.brightness);
+            let _ = self.write_light(p, z, &l)?;
         }
         Ok(())
     }
@@ -667,7 +667,16 @@ impl Device {
         };
     }
 
+    /// Black at brightness 0 is how "off" is stored on devices without it.
     fn read_zone(&self, p: u8, zone: u8) -> Lighting {
+        let mut l = self.read_zone_raw(p, zone);
+        if l.brightness == 0 && (l.effect == Effect::Off || (l.effect == Effect::Static && l.color == [0; 3])) {
+            l = Lighting { effect: Effect::Off, ..Default::default() };
+        }
+        l
+    }
+
+    fn read_zone_raw(&self, p: u8, zone: u8) -> Lighting {
         let mut l = Lighting::default();
         match self.model().light {
             Light::Extended => {}
@@ -776,16 +785,14 @@ impl Device {
     fn write_profile_lighting(&mut self, profile: u8, zone: u8, l: &Lighting) -> Result<()> {
         let live = self.read_brightness(0, zone);
         let keep_live = profile == self.state.active_profile && self.state.software_lighting == Some(true);
-        self.write_effect(profile, zone, l)?;
-        self.write_brightness(profile, zone, l.brightness)?;
+        self.write_light(profile, zone, l)??;
         if profile == self.state.active_profile {
             if keep_live {
                 if let Some(b) = live {
                     let _ = self.write_brightness(0, zone, b);
                 }
             } else {
-                let _ = self.write_effect(0, zone, l);
-                let _ = self.write_brightness(0, zone, l.brightness);
+                let _ = self.write_light(0, zone, l);
             }
         }
         let fresh = self.read_zone(profile, zone);
@@ -807,6 +814,9 @@ impl Device {
             return Ok(false);
         }
         let mut l = self.read_zone(profile, zone);
+        if l.effect == Effect::Off {
+            return Ok(false); // dark on purpose
+        }
         l.brightness = brightness;
         self.write_profile_lighting(profile, zone, &l)?;
         Ok(true)
@@ -1163,6 +1173,33 @@ impl Device {
         self.conn.write_kraken(mode, &[bits])
     }
 
+    /// Lights off: the device's own "off", or black where it has none (then
+    /// returns false).
+    fn write_off(&self, profile: u8, zone: u8) -> Result<bool> {
+        let off = Lighting { effect: Effect::Off, ..Default::default() };
+        if self.model().offers(Effect::Off.code()) {
+            match self.write_effect(profile, zone, &off) {
+                Ok(()) => return Ok(true),
+                Err(ProtoError::Unsupported | ProtoError::Failed) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        self.write_effect(profile, zone, &Lighting { effect: Effect::Static, color: [0; 3], ..off })?;
+        Ok(false)
+    }
+
+    /// Effect and brightness. The inner result is the brightness, which not
+    /// every device has.
+    fn write_light(&self, profile: u8, zone: u8, l: &Lighting) -> Result<Result<()>> {
+        let mut brightness = l.brightness;
+        if l.effect != Effect::Off {
+            self.write_effect(profile, zone, l)?;
+        } else if !self.write_off(profile, zone)? {
+            brightness = 0;
+        }
+        Ok(self.write_brightness(profile, zone, brightness))
+    }
+
     fn write_effect(&self, profile: u8, zone: u8, l: &Lighting) -> Result<()> {
         match self.model().light {
             Light::Extended => {}
@@ -1384,10 +1421,8 @@ impl Device {
             Op::SetLighting { zones, lighting } => {
                 for z in zones {
                     // Stored in the active profile, and applied live (profile 0).
-                    self.write_effect(p, *z, lighting)?;
-                    let _ = self.write_effect(0, *z, lighting);
-                    let _ = self.write_brightness(p, *z, lighting.brightness);
-                    let _ = self.write_brightness(0, *z, lighting.brightness);
+                    let _ = self.write_light(p, *z, lighting)?;
+                    let _ = self.write_light(0, *z, lighting);
                     self.state.lighting.insert(*z, lighting.clone());
                 }
                 self.read_lighting();
@@ -1987,5 +2022,41 @@ mod catalogue_tests {
         d.read_all().unwrap();
         assert_eq!(d.state.sleep_secs, Some(600));
         assert_eq!(open(model_for(0x0099).unwrap()).state.battery, None);
+    }
+
+    #[test]
+    fn off_works_on_every_device_with_lights() {
+        let lights = |m: &'static Model, real: &'static Model| {
+            let mut d = Device::new(Conn::sim(SimDevice::new(real)), "sim".into(), m);
+            d.read_all().unwrap();
+            let zones: Vec<u8> = m.zones.iter().map(|z| z.0).collect();
+            let before = d.state.clone();
+            let op = Op::SetLighting { zones, lighting: Lighting { effect: Effect::Off, ..Default::default() } };
+            d.apply(&op).unwrap_or_else(|e| panic!("{}: {e}", m.name));
+            assert!(d.state.lighting.values().all(|l| l.effect == Effect::Off), "{}: {:?}", m.name, d.state.lighting);
+            // Written the way it was asked to: nothing shines at 0 brightness.
+            let black = d.conn.sim_log().iter().any(|(c, i, a)| (*c, *i) == (0x0F, 2) && a[2] == 1 && a[6..9] == [0; 3]);
+            for o in inverse(&op, &before) {
+                d.apply(&o).unwrap();
+            }
+            assert!(d.state.lighting.iter().all(|(z, l)| l.effect == before.lighting[z].effect && l.brightness == before.lighting[z].brightness), "{} undo", m.name);
+            black
+        };
+        for e in CATALOG.iter().filter(|e| e.3 != Light::Dark) {
+            let m = model_for(e.0).unwrap();
+            assert!(!lights(m, m), "{} has its own off", m.name);
+        }
+        // No "off": known from the device's own list, or only found out when it refuses.
+        let base = model_for(0x0C04).unwrap();
+        let without = crate::models::with_discovery(base, 0x1F, &[(5, 1, 1)], &[1, 2, 3], false);
+        let unaware = crate::models::with_discovery(base, 0x1F, &[(5, 1, 1)], &[], false);
+        assert!(lights(without, without));
+        assert!(lights(unaware, without));
+        // A profile dark on purpose is not "repaired" by the brightness guard.
+        let mut d = open(model_for(0x0099).unwrap());
+        d.apply(&Op::SetProfileLighting { profile: 1, zone: 1, lighting: Lighting { color: [0; 3], brightness: 0, ..Default::default() } }).unwrap();
+        assert!(!d.enforce_pin(1, 1, 200).unwrap());
+        d.apply(&Op::SetProfileLighting { profile: 1, zone: 1, lighting: Lighting { brightness: 0, ..Default::default() } }).unwrap();
+        assert!(d.enforce_pin(1, 1, 200).unwrap());
     }
 }

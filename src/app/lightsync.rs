@@ -32,6 +32,10 @@ impl App {
             });
             ui.add_space(12.0);
             let n = cfg.effect.colors();
+            if cfg.effect == SyncEffect::Off {
+                hint(ui, "Every synced light is off. Pick an effect to light them again.");
+                return;
+            }
             ui.columns(3, |c| {
                 for i in 0..n {
                     let ui = &mut c[i];
@@ -66,6 +70,9 @@ impl App {
             }
             for t in &targets {
                 self.target_row(ui, t);
+            }
+            if !targets.is_empty() {
+                hint(ui, "Off keeps a device dark while light sync is on. Own leaves it alone, showing its own lighting.");
             }
             if targets.iter().any(|t| t.source == Source::Gigabyte) {
                 ui.add_space(4.0);
@@ -103,23 +110,21 @@ impl App {
         });
     }
 
-    /// A device that light sync can drive, with its switch.
+    /// A device that light sync can drive, with what to do with it.
     pub(super) fn target_row(&mut self, ui: &mut egui::Ui, t: &TargetInfo) {
         ui.push_id(&t.id, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(38.0);
-                let mut on = self.sync_cfg.chosen.get(&t.id).copied().unwrap_or(t.source == Source::Razer);
-                let r = switch(ui, &mut on, "");
-                r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &t.name));
-                if r.changed() {
-                    self.sync_cfg.chosen.insert(t.id.clone(), on);
+                let mut choice = self.sync_cfg.choice(&t.id, t.source);
+                if segmented(ui, &mut choice, &[(Choice::Sync, "Sync".into()), (Choice::Off, "Off".into()), (Choice::Own, "Own".into())]) {
+                    self.sync_cfg.chosen.insert(t.id.clone(), choice);
                     self.set_sync();
                 }
                 ui.add_space(4.0);
                 ui.label(icon_text(art::glyph(t.kind), 16.0).color(MUTED));
                 ui.label(&t.name);
                 hint(ui, &format!("{}  ·  {} light{}", t.source.label(), t.leds, if t.leds == 1 { "" } else { "s" }));
-                if let Some(why) = t.paused.as_ref().filter(|_| on && self.sync_cfg.enabled) {
+                if let Some(why) = t.paused.as_ref().filter(|_| choice != Choice::Own && self.sync_cfg.enabled) {
                     ui.label(RichText::new(why).size(13.0).color(INFO));
                 }
             });

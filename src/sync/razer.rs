@@ -11,6 +11,8 @@ pub struct RazerTarget {
     rows: usize,
     cols: usize,
     ready: bool,
+    /// Lights switched off, not just drawn black.
+    dark: bool,
     last: Vec<[u8; 3]>,
     checked: Instant,
     pub held: bool,
@@ -21,7 +23,7 @@ impl RazerTarget {
         dev.read_for_sync().map_err(|e| e.to_string())?;
         let (rows, cols) = matrix(&dev);
         let held = dev.state.held_by_software();
-        Ok(RazerTarget { dev, rows, cols, ready: false, last: vec![], checked: Instant::now(), held })
+        Ok(RazerTarget { dev, rows, cols, ready: false, dark: false, last: vec![], checked: Instant::now(), held })
     }
 
     /// Single colour only (no per-LED frames on this protocol).
@@ -46,6 +48,7 @@ impl RazerTarget {
             if held != self.held {
                 self.held = held;
                 self.ready = false;
+                self.dark = false;
                 self.last.clear();
             }
         }
@@ -61,12 +64,29 @@ impl RazerTarget {
         Ok(())
     }
 
+    /// Everything off. Devices without single LEDs get their own "off":
+    /// a black frame would leave one-colour models lit.
+    pub fn dark(&mut self) -> Result<(), String> {
+        if !self.flat() {
+            return self.frame(&vec![[0; 3]; self.rows * self.cols]);
+        }
+        if !self.dark {
+            self.dev.show_live(&Lighting { effect: Effect::Off, ..Default::default() }, false).map_err(|e| e.to_string())?;
+            self.last.clear();
+            (self.dark, self.ready) = (true, true);
+        }
+        Ok(())
+    }
+
     fn send(&mut self, colors: &[[u8; 3]]) -> crate::proto::Result<()> {
         let c = &self.dev.conn;
         let light = self.dev.state.model.light;
         if self.flat() {
             let l = Lighting { effect: Effect::Static, color: colors[0], ..Default::default() };
-            return self.dev.show_live(&l, !std::mem::replace(&mut self.ready, true));
+            let first = !self.ready || self.dark;
+            self.dev.show_live(&l, first)?;
+            (self.dark, self.ready) = (false, true);
+            return Ok(());
         }
         for (row, line) in colors.chunks(self.cols).enumerate() {
             for (part, leds) in line.chunks(24).enumerate() {
@@ -100,6 +120,7 @@ impl RazerTarget {
         if self.ready {
             let _ = self.dev.show_stored();
             self.ready = false;
+            self.dark = false;
             self.last.clear();
         }
     }
@@ -139,7 +160,9 @@ mod tests {
             let before = t.dev.state.lighting.clone();
             let n = t.points().len();
             t.frame(&vec![[9, 8, 7]; n]).unwrap_or_else(|e| panic!("{}: {e}", model.name));
+            t.dark().unwrap_or_else(|e| panic!("{} off: {e}", model.name));
             t.frame(&vec![[1, 2, 3]; n]).unwrap();
+            t.dark().unwrap();
             for (class, id, a) in t.dev.conn.sim_log() {
                 // Stored writes start with a profile number; live ones with 0.
                 let live = match (class, id) {

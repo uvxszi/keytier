@@ -11,10 +11,12 @@ pub enum SyncEffect {
     Aurora,
     Ember,
     Starlight,
+    /// Every light dark.
+    Off,
 }
 
 impl SyncEffect {
-    pub const ALL: [SyncEffect; 8] = [
+    pub const ALL: [SyncEffect; 9] = [
         SyncEffect::Solid,
         SyncEffect::Gradient,
         SyncEffect::Breathing,
@@ -23,6 +25,7 @@ impl SyncEffect {
         SyncEffect::Aurora,
         SyncEffect::Ember,
         SyncEffect::Starlight,
+        SyncEffect::Off,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -34,6 +37,7 @@ impl SyncEffect {
             SyncEffect::Aurora => "Aurora",
             SyncEffect::Ember => "Ember",
             SyncEffect::Starlight => "Starlight",
+            SyncEffect::Off => "Off",
         }
     }
     pub fn from_label(s: &str) -> Option<SyncEffect> {
@@ -43,12 +47,12 @@ impl SyncEffect {
     pub fn colors(self) -> usize {
         match self {
             SyncEffect::Solid | SyncEffect::Breathing => 1,
-            SyncEffect::Spectrum | SyncEffect::Wave => 0,
+            SyncEffect::Spectrum | SyncEffect::Wave | SyncEffect::Off => 0,
             _ => 2,
         }
     }
     pub fn moves(self) -> bool {
-        self != SyncEffect::Solid
+        !matches!(self, SyncEffect::Solid | SyncEffect::Off)
     }
 }
 
@@ -102,6 +106,7 @@ pub fn color(e: SyncEffect, colors: &[[u8; 3]; 2], x: f32, y: f32, t: f32) -> [u
     let tau = std::f32::consts::TAU;
     bytes(match e {
         SyncEffect::Solid => c[0],
+        SyncEffect::Off => [0.0; 3],
         SyncEffect::Gradient => mix(c[0], c[1], 0.5 - 0.5 * ((x + y * 0.25 - t * 0.12) * tau * 0.5).cos()),
         SyncEffect::Breathing => {
             let k = 0.5 - 0.5 * (t * tau * 0.25).cos();

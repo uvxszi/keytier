@@ -30,6 +30,17 @@ use effects::{SyncEffect, color};
 const FRAME: Duration = Duration::from_millis(50);
 const RESCAN: Duration = Duration::from_secs(5);
 
+/// What light sync does with a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// Shows the effect.
+    Sync,
+    /// Kept dark.
+    Off,
+    /// Left alone: it shows its own lighting.
+    Own,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SyncConfig {
     pub enabled: bool,
@@ -41,8 +52,8 @@ pub struct SyncConfig {
     pub brightness: u8,
     /// Address of an OpenRGB SDK server; empty = don't look for one.
     pub openrgb: String,
-    /// Devices the user switched on or off (else: Razer on, others off).
-    pub chosen: BTreeMap<String, bool>,
+    /// What the user picked per device (else: Razer synced, others left alone).
+    pub chosen: BTreeMap<String, Choice>,
 }
 
 impl Default for SyncConfig {
@@ -85,8 +96,10 @@ impl SyncConfig {
                 "speed" => s.speed = v.parse().unwrap_or(50).clamp(1, 100),
                 "brightness" => s.brightness = v.parse().unwrap_or(100).min(100),
                 "openrgb" => s.openrgb = v.to_string(),
-                "on" => drop(s.chosen.insert(v.to_string(), true)),
-                "off" => drop(s.chosen.insert(v.to_string(), false)),
+                "on" => drop(s.chosen.insert(v.to_string(), Choice::Sync)),
+                "dark" => drop(s.chosen.insert(v.to_string(), Choice::Off)),
+                // Named so by 1.0, before devices could be kept dark.
+                "off" => drop(s.chosen.insert(v.to_string(), Choice::Own)),
                 _ => {}
             }
         }
@@ -105,8 +118,13 @@ impl SyncConfig {
             self.brightness,
             self.openrgb
         );
-        for (id, on) in &self.chosen {
-            t += &format!("{}={}\n", if *on { "on" } else { "off" }, id.replace(['\r', '\n'], " "));
+        for (id, choice) in &self.chosen {
+            let key = match choice {
+                Choice::Sync => "on",
+                Choice::Off => "dark",
+                Choice::Own => "off",
+            };
+            t += &format!("{key}={}\n", id.replace(['\r', '\n'], " "));
         }
         t
     }
@@ -119,6 +137,10 @@ impl SyncConfig {
 
     fn modified() -> Option<SystemTime> {
         std::fs::metadata(Self::path()).ok()?.modified().ok()
+    }
+
+    pub fn choice(&self, id: &str, source: Source) -> Choice {
+        self.chosen.get(id).copied().unwrap_or(if source == Source::Razer { Choice::Sync } else { Choice::Own })
     }
 
     /// Colour of a point, brightness applied.
@@ -155,7 +177,10 @@ pub struct TargetInfo {
     pub kind: Kind,
     pub source: Source,
     pub leds: usize,
+    /// Light sync drives it (lit or dark).
     pub on: bool,
+    /// Kept dark, by itself or because the effect is Off.
+    pub off: bool,
     /// Why it isn't being lit although it is on.
     pub paused: Option<String>,
 }
@@ -326,7 +351,7 @@ impl Engine {
     }
 
     fn add(&mut self, id: String, name: String, kind: Kind, source: Source, points: Vec<(f32, f32)>, driver: Driver) {
-        let info = TargetInfo { id, name, kind, source, leds: points.len(), on: false, paused: None };
+        let info = TargetInfo { id, name, kind, source, leds: points.len(), on: false, off: false, paused: None };
         self.targets.push(Target { info, points, driver });
     }
 
@@ -448,7 +473,10 @@ impl Engine {
         let mut dead = vec![];
         for (n, target) in self.targets.iter_mut().enumerate() {
             let info = &mut target.info;
-            info.on = cfg.chosen.get(&info.id).copied().unwrap_or(info.source == Source::Razer);
+            let choice = cfg.choice(&info.id, info.source);
+            info.on = choice != Choice::Own;
+            info.off = choice == Choice::Off || (info.on && cfg.effect == SyncEffect::Off);
+            let dark = dark || info.off;
             info.paused = None;
             if !cfg.enabled || !info.on {
                 target.release();
@@ -470,6 +498,7 @@ impl Engine {
             let colors: Vec<[u8; 3]> =
                 target.points.iter().map(|(x, y)| if dark { [0; 3] } else { cfg.color_at(*x, *y, t) }).collect();
             let r = match &mut target.driver {
+                Driver::Razer(r) if dark => r.dark(),
                 Driver::Razer(r) => r.frame(&colors),
                 Driver::Lamp(l) => l.frame(&colors),
                 Driver::Fusion(f) => f.frame(colors[0]),
@@ -542,8 +571,9 @@ mod tests {
     #[test]
     fn config_roundtrip() {
         let mut c = SyncConfig { enabled: true, effect: SyncEffect::Ember, speed: 80, brightness: 30, ..Default::default() };
-        c.chosen.insert("openrgb:0:GPU = fast".into(), true);
-        c.chosen.insert("0099:x".into(), false);
+        c.chosen.insert("openrgb:0:GPU = fast".into(), Choice::Sync);
+        c.chosen.insert("openrgb:1:RAM".into(), Choice::Off);
+        c.chosen.insert("0099:x".into(), Choice::Own);
         assert_eq!(SyncConfig::parse(&c.text()), c);
         assert_eq!(SyncConfig::parse("garbage\nspeed=900\n=\n").speed, 50);
     }

@@ -50,7 +50,7 @@ You only see settings your device actually answers for.
 
 ### Light sync
 
-One effect flowing across all your lights: solid, gradient, breathing, spectrum, wave, aurora, ember or starlight. It is drawn live and never overwrites the lighting stored on your Razer devices.
+One effect flowing across all your lights: solid, gradient, breathing, spectrum, wave, aurora, ember, starlight, or off. Each device can follow the effect, stay dark or keep its own lighting. It is drawn live and never overwrites the lighting stored on your Razer devices.
 
 - **Razer** devices are driven directly.
 - **Most other brands** (Corsair, Logitech, ASUS, MSI, SteelSeries, memory, graphics cards and more) work through [OpenRGB](https://openrgb.org). Start its SDK server and they show up.

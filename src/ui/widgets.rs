@@ -192,7 +192,7 @@ pub fn nav(ui: &mut Ui, selected: bool, glyph: &str, name: &str, sub: Option<(&s
 
 /// Effect choice with a small live strip.
 pub fn effect_tile(ui: &mut Ui, selected: bool, name: &str, color: impl Fn(f32) -> Color32) -> Response {
-    let (rect, resp) = area(ui, Vec2::new(112.0, 62.0), Sense::click());
+    let (rect, resp) = area(ui, Vec2::new(100.0, 62.0), Sense::click());
     resp.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, ui.is_enabled(), selected, name));
     let p = ui.painter();
     let fill = if selected { accent_dim() } else if resp.hovered() { HOVER } else { CARD_HI };

@@ -33,7 +33,7 @@ use crate::device::{
 };
 use crate::models::{KeyCap, Light, Shape};
 use crate::sync::effects::SyncEffect;
-use crate::sync::{Role, Source, Sync, SyncConfig, TargetInfo};
+use crate::sync::{Choice, Role, Source, Sync, SyncConfig, TargetInfo};
 use crate::system;
 use crate::ui::theme::*;
 use crate::ui::widgets::*;
@@ -671,6 +671,15 @@ impl App {
         self.sync_cfg.enabled && self.targets().iter().any(|t| t.id == key && t.on && t.paused.is_none())
     }
 
+    /// Light sync keeps this device's lights off.
+    fn kept_dark(&self, key: &str) -> bool {
+        self.synced(key) && self.targets().iter().any(|t| t.id == key && t.off)
+    }
+
+    fn sync_dot(&self) -> Option<Color32> {
+        (self.sync_cfg.effect != SyncEffect::Off).then(|| rgb(self.sync_cfg.colors[0]))
+    }
+
     fn targets(&self) -> Vec<TargetInfo> {
         self.sync.targets()
     }
@@ -678,6 +687,10 @@ impl App {
     /// Draw a device lit the way it is right now.
     fn draw_device(&self, ui: &egui::Ui, area: Rect, dev: &DeviceState, layout: &[KeyCap]) {
         let p = ui.painter();
+        if self.kept_dark(&dev.key) {
+            art::device(p, area, dev.model, layout, &|_, _, _| Color32::BLACK);
+            return;
+        }
         if self.synced(&dev.key) {
             let t = self.clock(ui.ctx(), self.sync_cfg.effect.moves());
             art::device(p, area, dev.model, layout, &|_, x, y| rgb(self.sync_cfg.color_at(x, y, t)));

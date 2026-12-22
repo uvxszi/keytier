@@ -136,7 +136,8 @@ fn packets(id: u8, colors: &[[u8; 3]]) -> Vec<[u8; 51]> {
             for (i, rgb) in chunk.iter().enumerate() {
                 p[3 + i * 2..5 + i * 2].copy_from_slice(&((c * 8 + i) as u16).to_le_bytes());
                 p[19 + i * 4..22 + i * 4].copy_from_slice(rgb);
-                p[22 + i * 4] = 0xFF;
+                // Lamps of a fixed colour only listen to the intensity.
+                p[22 + i * 4] = if *rgb == [0; 3] { 0 } else { 0xFF };
             }
             p
         })
@@ -168,5 +169,6 @@ mod tests {
         assert_eq!((p[0][1], p[0][2], p[1][1], p[1][2]), (8, 0, 2, 1));
         assert_eq!(&p[1][3..7], &[8, 0, 9, 0]);
         assert_eq!(&p[1][19..23], &[1, 2, 3, 255]);
+        assert_eq!(&packets(14, &[[0; 3]])[0][19..23], &[0; 4]);
     }
 }

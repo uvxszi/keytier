@@ -278,6 +278,7 @@ impl SimDevice {
             // Whole-device effect, and per-LED frames: write only.
             (3, 0x0A..=0x0C) if m.light == Light::Standard => {}
             (0x0F, 3) if m.light == Light::Extended => {}
+            (0x0F, 2) if m.light == Light::Extended && a[2] != 8 && !m.offers(a[2]) => return Err(UNSUPPORTED),
             (0x0F, 2) if m.light == Light::Extended && (a[2] == 8 || a[1] == 0) => {
                 self.mem.insert((0x0F, 2, a[..2].to_vec()), a[..size].to_vec());
             }

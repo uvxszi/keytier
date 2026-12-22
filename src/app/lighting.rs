@@ -17,7 +17,9 @@ impl App {
             Some(z) => vec![z],
             None => model.zones.iter().map(|z| z.0).collect(),
         };
-        if self.synced(&dev.key) {
+        if self.kept_dark(&dev.key) {
+            notice(ui, accent(), icon::SYNC, "Light sync keeps this device dark right now. What you set here is stored on the device and shows when light sync is off.");
+        } else if self.synced(&dev.key) {
             notice(ui, accent(), icon::SYNC, "Light sync is lighting this device right now. What you set here is stored on the device and shows when light sync is off.");
         } else if dev.held_by_software() {
             notice(ui, INFO, icon::INFO, "Synapse is drawing the lighting. What you set here is stored on the device and shows whenever Synapse isn't running.");
@@ -60,11 +62,15 @@ impl App {
                 ui.spacing_mut().item_spacing = Vec2::splat(8.0);
                 use Effect::*;
                 for e in [Static, Breathing, Spectrum, Wave, Reactive, Starlight, Off] {
-                    if !model.offers(e.code()) {
+                    // Off always works: devices without it are set to black.
+                    if e != Off && !model.offers(e.code()) {
                         continue;
                     }
                     let show = Lighting { effect: e, brightness: 255, direction: self.light.direction, speed: 2, color: self.light.color };
                     if effect_tile(ui, self.light.effect == e, e.label(), |x| tile_color(&show, x, t)).clicked() {
+                        if self.light.effect == Off && e != Off && self.light.brightness == 0 {
+                            self.light.brightness = 255;
+                        }
                         self.light.effect = e;
                         send = true;
                     }

@@ -7,6 +7,7 @@ use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2}
 use keytier::actions::Action;
 use keytier::app::App;
 use keytier::device::{DeviceState, Effect};
+use keytier::sync::Choice;
 
 struct Ui {
     ctx: egui::Context,
@@ -193,6 +194,8 @@ fn lighting() {
     ui.expect(MOUSE, "logo only", |d| d.lighting[&4].effect == Effect::Static && d.lighting[&1].effect == Effect::Breathing);
     ui.click("Off");
     ui.expect(MOUSE, "off", |d| d.lighting[&4].effect == Effect::Off);
+    ui.click("Static");
+    ui.expect(MOUSE, "lit again", |d| d.lighting[&4].effect == Effect::Static && d.lighting[&4].brightness > 0);
 }
 
 #[test]
@@ -293,8 +296,11 @@ fn light_sync() {
     ui.settle();
     let row = ui.find("Example memory kit");
     assert!(!ui.app.sync_config().chosen.contains_key("demo:ram"));
-    ui.click_at(Pos2::new(row.left() - 55.0, row.center().y));
-    assert_eq!(ui.app.sync_config().chosen.get("demo:ram"), Some(&true));
+    let pick = |ui: &Ui, text: &str| ui.texts.iter().find(|(t, r)| t == text && (r.center().y - row.center().y).abs() < 6.0).unwrap().1.center();
+    ui.click_at(pick(&ui, "Sync"));
+    assert_eq!(ui.app.sync_config().chosen.get("demo:ram"), Some(&Choice::Sync));
+    ui.click_at(pick(&ui, "Off"));
+    assert_eq!(ui.app.sync_config().chosen.get("demo:ram"), Some(&Choice::Off));
     let b = ui.find("Brightness");
     ui.click_at(b.left_center() + Vec2::new(100.0, 34.0));
     assert!((10..60).contains(&ui.app.sync_config().brightness), "{}", ui.app.sync_config().brightness);
@@ -313,4 +319,15 @@ fn reset_everything() {
     ui.expect(MOUSE, "factory", |d| d.polling == Some(1000) && d.dpi_stages.len() == 5);
     ui.key(Key::Z, Modifiers::COMMAND);
     ui.expect(MOUSE, "one undo brings all of it back", |d| d.polling == Some(125) && d.dpi_stages.len() == 3);
+}
+
+#[test]
+fn light_sync_off() {
+    let mut ui = Ui::open("sync");
+    ui.until("lights found", |ui| ui.has("Example memory kit"));
+    ui.click_at(ui.texts.iter().find(|(t, _)| t == "Off").expect("Off effect").1.center());
+    assert_eq!(ui.app.sync_config().effect.label(), "Off");
+    assert!(ui.has("Every synced light is off"));
+    assert!(ui.app.open("firefly:0"));
+    ui.until("the device page says so", |ui| ui.has("keeps this device dark"));
 }
